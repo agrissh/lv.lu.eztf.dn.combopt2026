@@ -36,6 +36,7 @@ public class CostFunction implements ConstraintProvider {
             //hardWaitingThreshold(constraintFactory),
             softWaitingCost(constraintFactory),
             ratingDiferenceShadowAdjusted(constraintFactory),
+            //ratingDifferenceHardCap(constraintFactory),
         };
     }
 
@@ -206,6 +207,17 @@ public class CostFunction implements ConstraintProvider {
                         (long) Math.ceil(config.getRatingDiffPenaltyAtReference() *
                                         (Math.abs(team1.averageRating() - team2.averageRating()) / config.getRatingDiffReference())))
                 .asConstraint("rating difference shadow with config");
+    }
+
+    Constraint ratingDifferenceHardCap(ConstraintFactory constraintFactory) {
+        return constraintFactory
+                .forEachUniquePair(Team.class, equal(Team::getOpponent, Function.identity()))
+                .filter(((team1, team2) -> Math.abs(team1.averageRating() - team2.averageRating()) > 200))
+                .penalize(HardSoftScore.ONE_HARD
+                        //, (team1, team2) ->
+                        //(long) Math.ceil(Math.abs(team1.averageRating() - team2.averageRating()) - 200)
+                )
+                .asConstraint("rating difference hard cap");
     }
 
     private TriFunction<Team, Double, Team, Team> matchKey =

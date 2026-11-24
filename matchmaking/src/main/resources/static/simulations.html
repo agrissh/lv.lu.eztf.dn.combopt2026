@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Matchmaking simulations</title>
+<style>
+  :root { font-family: system-ui,-apple-system,Segoe UI,sans-serif; color:#17283a; background:#f4f6f9; }
+  * { box-sizing:border-box; }
+  body { margin:0; }
+  header { padding:18px max(20px,calc((100vw - 1250px)/2)); background:#fff; border-bottom:1px solid #e0e6ec; }
+  h1 { margin:0; font-size:23px; } h2 { margin:0 0 14px; font-size:17px; }
+  p { line-height:1.45; } small, .muted { color:#65758a; }
+  main { max-width:1250px; margin:24px auto; padding:0 18px; display:grid; grid-template-columns:310px minmax(0,1fr); gap:20px; align-items:start; }
+  .card { background:white; border:1px solid #dfe6ed; border-radius:11px; padding:18px; margin-bottom:18px; box-shadow:0 2px 6px #0a254012; }
+  label { display:flex; flex-direction:column; gap:5px; font-size:12px; font-weight:600; color:#4b5d71; }
+  input,select,button { font:inherit; }
+  input,select { width:100%; border:1px solid #ccd6e0; border-radius:6px; padding:8px; background:white; color:#17283a; }
+  .fields { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .wide { grid-column:1/-1; }
+  button { cursor:pointer; border:0; border-radius:7px; padding:10px 15px; background:#1766b0; color:white; font-weight:600; }
+  button:disabled { opacity:.6; cursor:wait; }
+  .list { display:grid; gap:7px; }
+  .run { display:flex; justify-content:space-between; align-items:center; width:100%; background:#f6f8fb; border:1px solid #e0e6ed; padding:10px; text-align:left; color:#17283a; font-weight:500; }
+  .run.selected { border-color:#1766b0; background:#eaf3fb; }
+  .status { font-size:11px; font-weight:700; color:#537089; }
+  .status.FINISHED { color:#087e6c; } .status.FAILED { color:#b22e31; }
+  .metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin:16px 0; }
+  .metric { padding:12px; border-radius:8px; background:#f5f8fb; }
+  .metric small { display:block; } .metric strong { display:block; font-size:23px; margin-top:3px; }
+  .legend { display:flex; flex-wrap:wrap; align-items:center; gap:14px; font-size:12px; color:#64748b; }
+  .key { display:inline-block; width:15px; height:3px; margin-right:6px; vertical-align:middle; }
+  svg { display:block; width:100%; height:auto; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th,td { border-bottom:1px solid #e8edf2; padding:10px 7px; text-align:left; vertical-align:top; }
+  th { font-size:12px; color:#637389; } .num { text-align:right; }
+  .table-scroll { overflow:auto; }
+  .chip { display:inline-block; background:#edf2f6; border-radius:5px; padding:2px 7px; font-size:11px; }
+  .warn { color:#9b6000; background:#fff4da; } .bad { color:#a52d30; background:#ffe9e7; } .ok { color:#087e6c; background:#e8f8f3; }
+  .error { color:#a52d30; } .empty { color:#718096; padding:12px 0; }
+  details { max-width:270px; } summary { cursor:pointer; color:#1766b0; }
+  .footnote { font-size:12px; color:#6b7e91; }
+  .checks-summary { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 16px; }
+  .checks-summary .chip { font-size:12px; padding:5px 9px; }
+  .roster { display:grid; grid-template-columns:1fr 1fr; gap:12px; min-width:260px; }
+  .roster strong { display:block; margin-bottom:4px; }
+  .roster small { display:block; line-height:1.7; }
+  @media(max-width:600px) { .roster { grid-template-columns:1fr; } }
+  @media(max-width:850px) { main { grid-template-columns:1fr; } .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+</style>
+</head>
+<body>
+<header><h1>Matchmaking simulations</h1><small>Launch a run, inspect the queue, and compare completed matches.</small></header>
+<main>
+<aside>
+  <section class="card">
+    <h2>New simulation</h2>
+    <form id="launchForm" class="fields">
+      <label class="wide">Policy<select name="policy"><option value="fifo">FIFO</option><option value="first-fit">First Fit</option>
+        <option value="timefold">Timefold</option><option value="wait-timefold">Timefold + WAIT (hard constraints)</option></select></label>
+      <label>Duration (s)<input name="durationSeconds" type="number" min="1" value="600" required></label>
+      <label>Arrival mean (s)<input name="meanArrivalSeconds" type="number" min="0.01" step="any" value="1.5" required></label>
+      <label>Team size<input name="teamSize" type="number" min="1" value="5" required></label>
+      <label>Decision interval (s)<input name="decisionIntervalSeconds" type="number" min="1" value="5" required></label>
+      <label>Party probability<input name="partyProbability" type="number" min="0" max="1" step="any" value="0.1" required></label>
+      <label>Random seed<input name="seed" type="number" value="42" required></label>
+      <button class="wide" type="submit" id="launchButton">Launch simulation</button>
+    </form>
+    <p id="formError" class="error" role="alert"></p>
+  </section>
+  <section class="card"><h2>Simulations</h2><div id="runs" class="list"><p class="empty">No simulations yet.</p></div></section>
+</aside>
+<div>
+  <section class="card">
+    <h2 id="runTitle">Select a simulation</h2><small id="runStatus">Launch one or choose an existing run.</small>
+    <div class="metrics" id="metrics"></div>
+  </section>
+  <section class="card">
+    <h2>Players waiting in queue</h2>
+    <div class="legend"><span><i class="key" style="background:#1766b0"></i>Queued players / inferred matched-player queue</span><span><i class="key" style="background:#d49728"></i>Match created</span><span><i class="key" style="background:#7939a0;height:9px;width:9px;border-radius:50%"></i>Final queue (inferred mode)</span></div>
+    <svg id="timeline" viewBox="0 0 820 250" role="img" aria-label="Queue size over virtual time"></svg>
+    <small id="chartCaption">Player arrivals increase the queue; completed matches reduce it.</small>
+  </section>
+  <section class="card">
+    <h2>Matches and checks</h2>
+    <p class="footnote">Checks use the simulation statistics directly, including <b>required roles</b> (counting duplicates) and <b>mandatory parties</b>. A gap above <b>200 MMR</b> is a quality warning, not a hard constraint violation. Runs created before the statistics update may lack role/party data.</p>
+    <div id="checks" class="muted"></div>
+    <div class="table-scroll"><table><thead><tr><th>Time</th><th>Team A</th><th>Team B</th><th class="num">Gap</th><th>Checks</th><th>Players</th></tr></thead><tbody id="matches"><tr><td colspan="6" class="empty">No completed matches.</td></tr></tbody></table></div>
+  </section>
+</div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const escapeHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const number = (n,d=1) => Number(n || 0).toLocaleString(undefined,{maximumFractionDigits:d});
+let selectedId = null, busy = false;
+let displayedId = null, displayedStatus = null;
+
+async function request(url, options) {
+  const response = await fetch(url, options);
+  if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0,180)}`);
+  return response.json();
+}
+function metric(label,value) {
+  const box=document.createElement('div');box.className='metric';
+  const name=document.createElement('small');name.textContent=label;
+  const val=document.createElement('strong');val.textContent=value;box.append(name,val);return box;
+}
+// Reconstruct the history that can be inferred from completed player records.
+// A player's approximate arrival time is matchedAt - waitSeconds (both in seconds).
+// Players still waiting are omitted: their arrival times are not returned by this API.
+function timelineFromPlayers(players, endTimeSeconds) {
+  const events = [];
+  for (const p of players || []) {
+    const matchedAt = Number(p.matchedAt);
+    const waitSeconds = Number(p.waitSeconds);
+    if (!Number.isFinite(matchedAt) || !Number.isFinite(waitSeconds) ||
+        matchedAt < 0 || waitSeconds < 0) continue;
+    events.push({t: Math.max(0, matchedAt - waitSeconds) * 1000, delta: 1});
+    events.push({t: matchedAt * 1000, delta: -1});
+  }
+  // Same-time arrivals are shown before departures, so instantaneous matches
+  // still appear on the chart.
+  events.sort((a, b) => a.t - b.t || b.delta - a.delta);
+  let queued = 0;
+  const points = [{timeMillis: 0, queued: 0}];
+  for (const event of events) {
+    queued += event.delta;
+    points.push({timeMillis: event.t, queued});
+  }
+  const end = Math.max(0, Number(endTimeSeconds || 0) * 1000);
+  if (end > points.at(-1).timeMillis) points.push({timeMillis: end, queued});
+  return points;
+}
+
+function drawTimeline(points, teams, inferred = false, endTimeSeconds = 0, waitingPlayers = 0) {
+  const svg=$('timeline'),ns='http://www.w3.org/2000/svg';svg.replaceChildren();
+  if (!points?.length) { $('chartCaption').textContent='No player timing information available.';return; }
+  const W=820,H=250,L=44,R=12,T=15,B=30, cw=W-L-R,ch=H-T-B;
+  const maxTime=Math.max(1000,Number(endTimeSeconds || 0)*1000,points.at(-1).timeMillis);
+  const maxQueue=Math.max(1,...points.map(p=>p.queued),inferred ? Number(waitingPlayers || 0) : 0);
+  const x=t=>L+cw*t/maxTime,y=n=>T+ch-ch*n/maxQueue;
+  const el=(tag,attrs,text)=>{const node=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);if(text!==undefined)node.textContent=text;svg.append(node);return node;};
+  for(let i=0;i<=4;i++) {
+    const n=maxQueue*i/4,yy=y(n);
+    el('line',{x1:L,x2:W-R,y1:yy,y2:yy,stroke:'#e4eaf0'});
+    el('text',{x:L-7,y:yy+4,'text-anchor':'end','font-size':11,fill:'#75869a'},String(Math.round(n)));
+  }
+  for(let i=0;i<=5;i++) {
+    const t=maxTime*i/5;
+    el('text',{x:x(t),y:H-7,'text-anchor':'middle','font-size':11,fill:'#75869a'},`${number(t/1000,0)}s`);
+  }
+  let d=`M ${x(points[0].timeMillis)} ${y(points[0].queued)}`;
+  for(let i=1;i<points.length;i++) {
+    const p=points[i],prior=points[i-1];
+    d+=` L ${x(p.timeMillis)} ${y(prior.queued)} L ${x(p.timeMillis)} ${y(p.queued)}`;
+  }
+  el('path',{d,fill:'none',stroke:'#1766b0','stroke-width':2.5,'stroke-linejoin':'round'});
+  for(let i=0;i+1<teams.length;i+=2) {
+    const time=teams[i].matchedAt*1000;
+    el('line',{x1:x(time),x2:x(time),y1:T,y2:T+ch,stroke:'#d49728','stroke-width':1,opacity:0.45,'stroke-dasharray':'3 4'});
+  }
+  if (inferred) {
+    // An isolated final snapshot, not a fabricated arrival event.
+    el('circle',{cx:x(maxTime),cy:y(waitingPlayers),r:5,fill:'#7939a0',stroke:'#fff','stroke-width':1.5});
+    $('chartCaption').textContent=`Estimated from matched players (arrival ≈ match time − wait). `+
+      `The curve excludes ${number(waitingPlayers,0)} still-waiting players whose arrival times are unknown; purple dot = actual final queue (${number(waitingPlayers,0)}).`;
+  } else {
+    $('chartCaption').textContent=`${points.length} recorded states · ${number(maxTime/1000,0)} virtual seconds · final queue: ${points.at(-1).queued}`;
+  }
+}
+// All checks run in the browser; no Timefold score analysis.
+// PlayerStat includes role, partyId and partySize.
+// TeamStat includes requiredRoles.
+function roleCounts(roles) {
+  const counts = new Map();
+  for (const role of roles) if (role != null) counts.set(role, (counts.get(role) || 0) + 1);
+  return counts;
+}
+function inspectMatches(run) {
+  const s = run.stats, players = s.players || [], teams = s.teams || [];
+  const expectedSize = Number(run.config.teamSize);
+  const gapWarningThreshold = 200; // Quality indicator, NOT a hard constraint.
+  const key = (time, id) => JSON.stringify([time, id]);
+  const playerGroups = new Map(), idCounts = new Map();
+  const canCheckRoles = teams.every(t => Array.isArray(t.requiredRoles)) &&
+                        players.every(p => Object.hasOwn(p, 'role'));
+  const canCheckParties = players.every(p => Object.hasOwn(p, 'partyId') && Object.hasOwn(p, 'partySize'));
+
+  for (const p of players) {
+    const k = key(p.matchedAt, p.teamId);
+    if (!playerGroups.has(k)) playerGroups.set(k, []);
+    playerGroups.get(k).push(p);
+    idCounts.set(p.playerId, (idCounts.get(p.playerId) || 0) + 1);
+  }
+
+  // The simulator creates mandatory parties. Check all matched members globally,
+  // including cases where members were sent to different matches or times.
+  const partyMembers = new Map(), partyIssues = new Map();
+  if (canCheckParties) {
+    for (const p of players) {
+      if (!p.partyId) continue;
+      if (!partyMembers.has(p.partyId)) partyMembers.set(p.partyId, []);
+      partyMembers.get(p.partyId).push(p);
+    }
+    for (const [id, members] of partyMembers) {
+      const requiredSize = Number(members[0].partySize);
+      const matchedCount = new Set(members.map(p => p.playerId)).size;
+      const destinations = new Set(members.map(p => key(p.matchedAt, p.teamId)));
+      const issues = [];
+      if (!Number.isInteger(requiredSize) || requiredSize <= 0)
+        issues.push(`Party ${id}: missing size information`);
+      else if (matchedCount !== requiredSize)
+        issues.push(`Party ${id}: only ${matchedCount}/${requiredSize} members matched`);
+      if (destinations.size > 1)
+        issues.push(`Party ${id}: members split across teams/matches`);
+      if (issues.length) partyIssues.set(id, issues.join('; '));
+    }
+  }
+
+  const rows = [], globalIssues = [];
+  let problemMatches = 0, qualityWarnings = 0, missingRoleSlots = 0;
+  const foundPlayers = new Set();
+
+  for (let i = 0; i + 1 < teams.length; i += 2) {
+    const a = teams[i], b = teams[i + 1];
+    const aPlayers = playerGroups.get(key(a.matchedAt, a.teamId)) || [];
+    const bPlayers = playerGroups.get(key(b.matchedAt, b.teamId)) || [];
+    const issues = [];
+    const gap = Math.abs(a.averageRating - b.averageRating);
+
+    if (a.playerCount !== expectedSize || b.playerCount !== expectedSize)
+      issues.push('Incorrect team size');
+    if (a.opponentId !== b.teamId || b.opponentId !== a.teamId)
+      issues.push('Incorrect opponent link');
+    if (a.matchedAt !== b.matchedAt)
+      issues.push('Different match times');
+    if (aPlayers.length !== a.playerCount || bPlayers.length !== b.playerCount)
+      issues.push('Roster count mismatch');
+
+    const roster = [...aPlayers, ...bPlayers];
+    if (roster.some(p => idCounts.get(p.playerId) > 1))
+      issues.push('Player matched more than once');
+    if (roster.some(p => p.waitSeconds < 0 || p.waitSeconds > p.matchedAt))
+      issues.push('Invalid waiting time');
+    roster.forEach(p => foundPlayers.add(p));
+
+    if (canCheckRoles) {
+      for (const [team, assigned] of [[a, aPlayers], [b, bPlayers]]) {
+        const needed = roleCounts(team.requiredRoles), available = roleCounts(assigned.map(p => p.role));
+        const missing = [];
+        for (const [role, count] of needed) {
+          const shortfall = Math.max(0, count - (available.get(role) || 0));
+          if (shortfall) {
+            missing.push(`${role} ×${shortfall}`);
+            missingRoleSlots += shortfall;
+          }
+        }
+        if (missing.length) issues.push(`${team.teamId}: missing ${missing.join(', ')}`);
+      }
+    }
+    if (canCheckParties) {
+      for (const partyId of new Set(roster.map(p => p.partyId).filter(Boolean))) {
+        if (partyIssues.has(partyId)) issues.push(partyIssues.get(partyId));
+      }
+    }
+
+    if (issues.length) problemMatches++;
+    if (gap > gapWarningThreshold) qualityWarnings++;
+    const findings = issues.map(msg => `<span class="chip bad">${escapeHtml(msg)}</span>`);
+    if (gap > gapWarningThreshold) findings.push('<span class="chip warn">Large rating gap</span>');
+    if (!findings.length) findings.push(`<span class="chip ok">${canCheckRoles && canCheckParties ? 'Checks passed' : 'Available checks passed'}</span>`);
+
+    const rosterHtml = (team, list) => {
+      const required = Array.isArray(team.requiredRoles)
+          ? `<small>Required: ${escapeHtml(team.requiredRoles.join(', ') || 'none')}</small>` : '';
+      const memberDescriptions = list.map(p => {
+        const role = p.role ? ` · ${escapeHtml(p.role)}` : '';
+        const party = p.partyId ? ` · ${escapeHtml(p.partyId)}` : '';
+        return `${escapeHtml(p.playerId)}${role}${party} (${number(p.waitSeconds,0)}s wait)`;
+      }).join(', ') || 'No player records';
+      return `<div><strong>${escapeHtml(team.teamId)}</strong>${required}<small>${memberDescriptions}</small></div>`;
+    };
+    rows.push(`<tr>
+      <td>${number(a.matchedAt,0)}s</td>
+      <td>${escapeHtml(a.teamId)} <span class="muted">(${number(a.averageRating,0)})</span></td>
+      <td>${escapeHtml(b.teamId)} <span class="muted">(${number(b.averageRating,0)})</span></td>
+      <td class="num">${number(gap,0)}</td>
+      <td>${findings.join(' ')}</td>
+      <td><details><summary>Show players</summary><div class="roster">${rosterHtml(a,aPlayers)}${rosterHtml(b,bPlayers)}</div></details></td>
+    </tr>`);
+  }
+
+  if (teams.length % 2) globalIssues.push('A team record has no corresponding opponent record.');
+  if (players.length !== s.matchedPlayers)
+    globalIssues.push(`Matched-player total (${s.matchedPlayers}) differs from player records (${players.length}).`);
+  if (Math.floor(teams.length / 2) !== s.matches)
+    globalIssues.push(`Match total (${s.matches}) differs from recorded team pairs (${Math.floor(teams.length / 2)}).`);
+  if (foundPlayers.size !== players.length)
+    globalIssues.push(`${players.length - foundPlayers.size} player record(s) have no matching team in the match list.`);
+  const lastPoint = Array.isArray(s.timeline) ? s.timeline.at(-1) : null;
+  if (lastPoint && lastPoint.queued !== s.waitingPlayers)
+    globalIssues.push('Final queue size in the timeline differs from simulation statistics.');
+  return {rows, problemMatches, qualityWarnings, missingRoleSlots,
+          partyViolations: partyIssues.size, canCheckRoles, canCheckParties, globalIssues};
+}
+
+function render(run) {
+  $('runTitle').textContent=`${run.config.policy.toUpperCase()} · ${run.id.slice(0,8)}`;
+  $('runStatus').textContent=`${run.status} · Seed ${run.config.seed}`;
+  $('metrics').replaceChildren();$('timeline').replaceChildren();$('checks').textContent='';
+  $('matches').innerHTML='<tr><td colspan="6" class="empty">No completed matches.</td></tr>';
+  if(!run.stats) { $('checks').textContent=run.status==='FAILED'?`Error: ${run.error || 'Unknown'}`:'Simulation is running…';return; }
+  const s=run.stats;
+  for(const [name,value] of [
+    ['Matched',number(s.matchedPlayers,0)],['Still queued',number(s.waitingPlayers,0)],
+    ['Matches',number(s.matches,0)],['Avg. wait',number(s.averageWaitSeconds)+' s'],
+    ['Avg. rating gap',number(s.averageRatingGap)+' MMR'],['Last policy call',number(s.lastOptimizationMillis,0)+' ms']
+  ]) $('metrics').append(metric(name,value));
+  const hasTimeline = Array.isArray(s.timeline) && s.timeline.length > 0;
+  const points = hasTimeline ? s.timeline : timelineFromPlayers(s.players, s.timeSeconds);
+  drawTimeline(points, s.teams || [], !hasTimeline, s.timeSeconds, s.waitingPlayers);
+  const report = inspectMatches(run);
+  $('checks').innerHTML = `<div class="checks-summary">
+    <span class="chip ${report.problemMatches ? 'bad' : 'ok'}">${report.problemMatches} matches with violations</span>
+    <span class="chip ${report.missingRoleSlots ? 'bad' : 'ok'}">${report.canCheckRoles ? report.missingRoleSlots + ' missing required roles' : 'Roles unavailable (old run)'}</span>
+    <span class="chip ${report.partyViolations ? 'bad' : 'ok'}">${report.canCheckParties ? report.partyViolations + ' mandatory party violations' : 'Parties unavailable (old run)'}</span>
+    <span class="chip ${report.qualityWarnings ? 'warn' : 'ok'}">${report.qualityWarnings} rating-gap warnings</span>
+  </div>${report.globalIssues.map(issue => `<p class="error">${escapeHtml(issue)}</p>`).join('')}`;
+  if (report.rows.length) $('matches').innerHTML = report.rows.join('');
+}
+async function refresh() {
+  if(busy)return; busy=true;
+  try {
+    const runs=await request('/simulations');
+    if(!selectedId && runs.length)selectedId=runs[0].id;
+    const list=$('runs');list.replaceChildren();
+    if(!runs.length) list.innerHTML='<p class="empty">No simulations yet.</p>';
+    for(const run of runs) {
+      const button=document.createElement('button');button.className='run'+(run.id===selectedId?' selected':'');
+      const name=document.createElement('span');name.textContent=`${run.policy.toUpperCase()} · ${run.id.slice(0,8)}`;
+      const status=document.createElement('span');status.className='status '+run.status;status.textContent=run.status;
+      button.append(name,status);button.addEventListener('click',()=>{selectedId=run.id;refresh();});list.append(button);
+    }
+    if (selectedId) {
+      const run = await request('/simulations/' + encodeURIComponent(selectedId));
+
+      if (run.id !== displayedId || run.status !== displayedStatus) {
+        render(run);
+        displayedId = run.id;
+        displayedStatus = run.status;
+      }
+    }
+  } catch(e) { $('formError').textContent=e.message; }
+  finally { busy=false; }
+}
+$('launchForm').addEventListener('submit',async event=>{
+  event.preventDefault();const button=$('launchButton');button.disabled=true;$('formError').textContent='';
+  const form=new FormData(event.currentTarget),config=Object.fromEntries(form.entries());
+  for(const key of Object.keys(config))if(key!=='policy')config[key]=Number(config[key]);
+  try {
+    const run=await request('/simulations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(config)});
+    selectedId=run.id;await refresh();
+  } catch(e) { $('formError').textContent=e.message; }
+  finally { button.disabled=false; }
+});
+refresh();setInterval(refresh,2000);
+</script>
+</body>
+</html>
