@@ -101,6 +101,12 @@
             <groupId>ai.timefold.solver.enterprise</groupId>
             <artifactId>timefold-solver-enterprise-jackson</artifactId>
         </dependency>
+        <!-- Source: https://mvnrepository.com/artifact/com.google.ortools/ortools-java -->
+        <dependency>
+            <groupId>com.google.ortools</groupId>
+            <artifactId>ortools-java</artifactId>
+            <version>9.15.6755</version>
+        </dependency>
     </dependencies>
 
     <build>

@@ -2,6 +2,7 @@ package lv.lu.eztf.dn.combopt.matchmaking.simulation;
 
 import ai.timefold.solver.core.api.solver.SolverFactory;
 import lv.lu.eztf.dn.combopt.matchmaking.domain.Game;
+import lv.lu.eztf.dn.combopt.matchmaking.ortools.CpSatPolicy;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -66,7 +67,8 @@ public class SimulationController {
                 || !(config.policy().equalsIgnoreCase("fifo")
                     || config.policy().equalsIgnoreCase("timefold")
                     || config.policy().equalsIgnoreCase("wait-timefold")
-                    || config.policy().equalsIgnoreCase("first-fit"))
+                    || config.policy().equalsIgnoreCase("first-fit")
+                    || config.policy().equalsIgnoreCase("cp-sat"))
                 || config.teamSize() < 1 || config.decisionIntervalSeconds() < 1
                 || config.durationSeconds() < 1
                 || !Double.isFinite(config.meanArrivalSeconds()) || config.meanArrivalSeconds() <= 0
@@ -85,6 +87,7 @@ public class SimulationController {
                     case "timefold" -> new TimefoldPolicy(solverFactory);
                     case "wait-timefold" -> new WaitTimefoldPolicy(solverFactory);
                     case "first-fit" -> new FirstFitPolicy();
+                    case "cp-sat" -> new CpSatPolicy(0.5);
                     default -> throw new IllegalArgumentException("Unknown policy");
                 };
 
@@ -94,7 +97,7 @@ public class SimulationController {
 
                 run.stats = stats(engine);
                 run.status = "FINISHED";
-            } catch (Exception e) {
+            } catch (Exception | LinkageError e) {
                 run.error = e.getMessage();
                 run.status = "FAILED";
             }

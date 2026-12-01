@@ -57,7 +57,8 @@
     <h2>New simulation</h2>
     <form id="launchForm" class="fields">
       <label class="wide">Policy<select name="policy"><option value="fifo">FIFO</option><option value="first-fit">First Fit</option>
-        <option value="timefold">Timefold</option><option value="wait-timefold">Timefold + WAIT (hard constraints)</option></select></label>
+        <option value="timefold">Timefold</option><option value="wait-timefold">Timefold + WAIT (hard constraints)</option>
+        <option value="cp-sat">CP-SAT</option></select></label>
       <label>Duration (s)<input name="durationSeconds" type="number" min="1" value="600" required></label>
       <label>Arrival mean (s)<input name="meanArrivalSeconds" type="number" min="0.01" step="any" value="1.5" required></label>
       <label>Team size<input name="teamSize" type="number" min="1" value="5" required></label>
